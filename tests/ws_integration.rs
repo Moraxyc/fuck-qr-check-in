@@ -263,3 +263,90 @@ async fn new_host_replaces_old_host_and_expired_room_notifies_viewers() {
     assert_eq!(closed["type"], "error");
     assert_eq!(closed["code"], "room_closed");
 }
+
+#[tokio::test]
+async fn slow_viewer_recovers_latest_qr_after_broadcast_lag() {
+    let (addr, rooms) = spawn_server(RoomConfig {
+        channel_capacity: 2,
+        ..Default::default()
+    })
+    .await;
+    let created = rooms.create_room().unwrap();
+
+    let (mut host, _) = connect_async(format!("ws://{addr}/ws/host/{}", created.id))
+        .await
+        .unwrap();
+    host.send(Message::Text(
+        json!({ "type": "auth", "token": created.token })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(next_json(&mut host).await["type"], "authed");
+
+    let (mut viewer, _) = connect_async(format!("ws://{addr}/ws/view/{}", created.id))
+        .await
+        .unwrap();
+    assert_eq!(next_json(&mut viewer).await["type"], "status");
+    // Drain the viewer-joined status notification on the host socket.
+    assert_eq!(next_json(&mut host).await["viewers"], 1);
+
+    // Push far more frames than channel_capacity without draining the viewer socket.
+    for i in 1..=10 {
+        host.send(Message::Text(
+            json!({ "type": "qr", "text": format!("rotating-code-{i}") })
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        let ack = next_json(&mut host).await;
+        assert_eq!(ack, json!({ "type": "ack", "seq": i, "changed": true }));
+    }
+
+    let mut last_seq = 0u64;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while last_seq < 10 && tokio::time::Instant::now() < deadline {
+        let msg = next_json(&mut viewer).await;
+        if msg["type"] == "qr" {
+            last_seq = msg["seq"].as_u64().unwrap();
+            assert!(msg["svg"].as_str().unwrap().contains("<svg"));
+        }
+    }
+    assert_eq!(last_seq, 10);
+}
+
+#[tokio::test]
+async fn create_room_returns_503_when_limit_reached() {
+    let rooms = RoomManager::new(RoomConfig {
+        max_rooms: 1,
+        ..Default::default()
+    });
+    let app = build_router_with_state(AppState { rooms });
+
+    let first = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/rooms")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::CREATED);
+
+    let second = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/rooms")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
