@@ -1,6 +1,10 @@
 use std::net::SocketAddr;
 
-use fuck_qr_check_in::build_router;
+use fuck_qr_check_in::{
+    build_router_with_state,
+    room::{RoomConfig, RoomManager},
+    ws::AppState,
+};
 use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -19,16 +23,22 @@ async fn main() {
         .parse()
         .expect("invalid BIND_ADDR");
 
+    let rooms = RoomManager::new(RoomConfig::default());
+    let cleanup_handle = rooms.spawn_cleanup_task();
+    let app = build_router_with_state(AppState { rooms });
+
     let listener = TcpListener::bind(bind_addr)
         .await
         .expect("failed to bind TCP listener");
 
     info!(%bind_addr, "listening");
 
-    axum::serve(listener, build_router())
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("server error");
+
+    cleanup_handle.abort();
 }
 
 async fn shutdown_signal() {

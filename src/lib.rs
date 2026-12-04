@@ -1,7 +1,31 @@
-use axum::{Router, routing::get};
+pub mod qr;
+pub mod room;
+pub mod ws;
+
+use axum::{
+    Router,
+    routing::{get, post},
+};
+
+use crate::{
+    room::{RoomConfig, RoomManager},
+    ws::AppState,
+};
 
 pub fn build_router() -> Router {
-    Router::new().route("/healthz", get(healthz))
+    let state = AppState {
+        rooms: RoomManager::new(RoomConfig::default()),
+    };
+    build_router_with_state(state)
+}
+
+pub fn build_router_with_state(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/rooms", post(ws::create_room))
+        .route("/ws/host/{id}", get(ws::ws_host))
+        .route("/ws/view/{id}", get(ws::ws_view))
+        .with_state(state)
 }
 
 async fn healthz() -> &'static str {
