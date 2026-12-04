@@ -11,7 +11,7 @@
   };
 
   outputs =
-    inputs@{ flake-parts, ... }:
+    inputs@{ flake-parts, self, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
       imports = [
         inputs.flake-parts.flakeModules.easyOverlay
@@ -29,6 +29,18 @@
       partitions.dev = {
         extraInputsFlake = ./dev;
         module = ./dev/flake-module.nix;
+      };
+
+      flake.nixosModules = {
+        default = self.nixosModules.fuck-qr-check-in;
+        fuck-qr-check-in =
+          { lib, pkgs, ... }:
+          {
+            imports = [ ./module.nix ];
+            services.fuck-qr-check-in.package =
+              lib.mkDefault
+                self.packages.${pkgs.stdenv.hostPlatform.system}.fuck-qr-check-in;
+          };
       };
 
       perSystem =

@@ -31,3 +31,23 @@ Environment variables:
 
 - `packages.<system>.default` / `packages.<system>.fuck-qr-check-in`
 - `overlays.default` (provides `pkgs.fuck-qr-check-in`)
+- `nixosModules.default` / `nixosModules.fuck-qr-check-in`
+
+### NixOS module example
+
+```nix
+{
+  imports = [ inputs.fuck-qr-check-in.nixosModules.default ];
+
+  services.fuck-qr-check-in = {
+    enable = true;
+    configureNginx = true;
+    domain = "qr.example.org";
+  };
+
+  services.nginx.virtualHosts."qr.example.org" = {
+    enableACME = true;
+    forceSSL = true;
+  };
+}
+```
