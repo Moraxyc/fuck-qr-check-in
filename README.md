@@ -2,6 +2,8 @@
 
 Minimal, self-contained Rust web service for sharing fast-rotating QR codes in real time.
 
+Live instance: https://qr.qaq.li
+
 ## How it works
 
 1. Open `/` and click **Start Sharing** to create a room and jump to `/s/{id}#{token}`.
