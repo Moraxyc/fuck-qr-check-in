@@ -4,7 +4,7 @@ use std::{
 };
 
 use dashmap::DashMap;
-use rand::Rng;
+use rand::RngExt;
 use subtle::ConstantTimeEq;
 use tokio::sync::{broadcast, oneshot};
 
