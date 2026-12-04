@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  nix-check:
+    name: Nix flake check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: wimpysworld/nothing-but-nix@v12
+
+      - uses: NixOS/nix-installer-action@v1
+        with:
+          extra-conf: |
+            build-dir = /nix/build
+            extra-substituters = https://nix-cache.qaq.li/moraxyc
+            extra-trusted-public-keys = moraxyc:fLUN1qkE59zF7jNqc2paA06LcxLzcoBMyGfWLOKU2NY=
+
+      - name: Run nix flake check
+        run: nix flake check -L
