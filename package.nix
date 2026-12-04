@@ -12,6 +12,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ./Cargo.toml
       ./Cargo.lock
       ./src
+      ./static
       ./tests
     ];
   };

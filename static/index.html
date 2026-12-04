@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>QR Share</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: #09090b;
+      color: #fafafa;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 24px;
+    }
+    button {
+      appearance: none;
+      border: none;
+      border-radius: 14px;
+      background: #fafafa;
+      color: #09090b;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      padding: 18px 36px;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    button:hover { opacity: 0.92; }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    .err {
+      min-height: 20px;
+      font-size: 14px;
+      color: #f87171;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <button id="start" type="button">Start Sharing</button>
+    <p id="err" class="err" role="alert"></p>
+  </main>
+  <script>
+    (function () {
+      var btn = document.getElementById("start");
+      var err = document.getElementById("err");
+
+      btn.addEventListener("click", async function () {
+        btn.disabled = true;
+        err.textContent = "";
+        try {
+          var res = await fetch("/api/rooms", { method: "POST" });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.id || !data.token) {
+            throw new Error(data.error || "Failed to create room");
+          }
+          location.href = "/s/" + encodeURIComponent(data.id) + "#" + encodeURIComponent(data.token);
+        } catch (e) {
+          err.textContent = e && e.message ? e.message : "Network error";
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Live QR</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: #09090b;
+      color: #fafafa;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+    }
+    .card {
+      width: min(88vw, 72dvh, 460px);
+      aspect-ratio: 1 / 1;
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 0 3px transparent, 0 18px 40px rgba(0, 0, 0, 0.45);
+      transition: box-shadow 0.25s ease;
+    }
+    .card.pulse {
+      box-shadow: 0 0 0 4px #22c55e, 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    .card.empty {
+      background: #18181b;
+      color: #a1a1aa;
+      border: 1px solid #27272a;
+      font-size: 15px;
+      text-align: center;
+      padding: 24px;
+    }
+    .card svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      shape-rendering: crispEdges;
+    }
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #18181b;
+      border: 1px solid #27272a;
+      font-size: 13px;
+      color: #d4d4d8;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+      flex-shrink: 0;
+    }
+    .dot.ok { background: #22c55e; }
+    .dot.warn { background: #f59e0b; }
+    .dot.err { background: #ef4444; }
+    .sep { color: #52525b; }
+    .stale { color: #fbbf24; }
+    .home {
+      color: #a1a1aa;
+      font-size: 13px;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="card" class="card empty">Waiting for QR code...</div>
+    <div class="status">
+      <span id="dot" class="dot"></span>
+      <span id="stateLabel">Connecting</span>
+      <span class="sep">·</span>
+      <span id="ageLabel">—</span>
+      <span class="sep">·</span>
+      <span id="viewersLabel">0 online</span>
+    </div>
+    <a id="homeLink" class="home" href="/" hidden>Start a new room</a>
+  </main>
+
+  <script>
+    (function () {
+      var parts = location.pathname.split("/").filter(Boolean);
+      var roomId = decodeURIComponent(parts[0] || "");
+
+      var card = document.getElementById("card");
+      var dot = document.getElementById("dot");
+      var stateLabel = document.getElementById("stateLabel");
+      var ageLabel = document.getElementById("ageLabel");
+      var viewersLabel = document.getElementById("viewersLabel");
+      var homeLink = document.getElementById("homeLink");
+
+      var ws = null;
+      var fatalClosed = false;
+      var reconnectDelay = 500;
+      var reconnectTimer = null;
+      var hostOnline = false;
+      var lastReceivedAt = 0;
+      var wakeLock = null;
+      var svgParser = new DOMParser();
+
+      function setState(kind, label) {
+        dot.className = "dot " + kind;
+        stateLabel.textContent = label;
+      }
+
+      function renderSvg(svgText) {
+        var doc = svgParser.parseFromString(svgText, "image/svg+xml");
+        var svgEl = doc.documentElement;
+        if (!svgEl || svgEl.tagName.toLowerCase() !== "svg") return;
+        card.className = "card pulse";
+        card.replaceChildren(document.importNode(svgEl, true));
+        setTimeout(function () { card.classList.remove("pulse"); }, 280);
+      }
+
+      function updateAge() {
+        if (!lastReceivedAt) {
+          ageLabel.textContent = "—";
+          ageLabel.className = "";
+          return;
+        }
+        var secs = Math.max(0, Math.floor((Date.now() - lastReceivedAt) / 1000));
+        ageLabel.textContent = secs < 2 ? "just now" : secs + "s ago";
+        ageLabel.className = secs >= 15 || !hostOnline ? "stale" : "";
+      }
+
+      setInterval(updateAge, 500);
+
+      async function requestWakeLock() {
+        if (!navigator.wakeLock || wakeLock) return;
+        try {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", function () { wakeLock = null; });
+        } catch (_) {}
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible" && !fatalClosed) {
+          requestWakeLock();
+        }
+      });
+
+      function connect() {
+        if (fatalClosed || !roomId) return;
+        var proto = location.protocol === "https:" ? "wss:" : "ws:";
+        var url = proto + "//" + location.host + "/ws/view/" + encodeURIComponent(roomId);
+        setState("warn", "Connecting");
+        ws = new WebSocket(url);
+
+        ws.addEventListener("open", function () {
+          reconnectDelay = 500;
+          requestWakeLock();
+        });
+
+        ws.addEventListener("message", function (ev) {
+          var msg;
+          try { msg = JSON.parse(ev.data); } catch (_) { return; }
+          if (msg.type === "status") {
+            hostOnline = !!msg.host_online;
+            var count = msg.viewers || 0;
+            viewersLabel.textContent = count + " online";
+            setState(hostOnline ? "ok" : "warn", hostOnline ? "Live" : "Host offline");
+            updateAge();
+          } else if (msg.type === "qr" && msg.svg) {
+            lastReceivedAt = Date.now();
+            renderSvg(msg.svg);
+            updateAge();
+          } else if (msg.type === "error") {
+            fatalClosed = true;
+            setState("err", msg.code === "not_found" ? "Not found" : "Closed");
+            card.className = "card empty";
+            card.textContent = msg.message || "Room unavailable";
+            homeLink.hidden = false;
+          }
+        });
+
+        ws.addEventListener("close", function () {
+          if (fatalClosed) return;
+          setState("warn", "Reconnecting");
+          reconnectTimer = setTimeout(connect, reconnectDelay);
+          reconnectDelay = Math.min(reconnectDelay * 2, 5000);
+        });
+      }
+
+      window.addEventListener("beforeunload", function () {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+      });
+
+      connect();
+    })();
+  </script>
+</body>
+</html>

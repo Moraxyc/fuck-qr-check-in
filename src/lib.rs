@@ -1,5 +1,6 @@
 pub mod qr;
 pub mod room;
+pub mod web;
 pub mod ws;
 
 use axum::{
@@ -21,10 +22,15 @@ pub fn build_router() -> Router {
 
 pub fn build_router_with_state(state: AppState) -> Router {
     Router::new()
+        .route("/", get(web::index_page))
+        .route("/favicon.ico", get(web::favicon))
         .route("/healthz", get(healthz))
+        .route("/assets/jsqr.js", get(web::jsqr_asset))
         .route("/api/rooms", post(ws::create_room))
         .route("/ws/host/{id}", get(ws::ws_host))
         .route("/ws/view/{id}", get(ws::ws_view))
+        .route("/s/{id}", get(web::host_page))
+        .route("/{id}", get(web::view_page))
         .with_state(state)
 }
 

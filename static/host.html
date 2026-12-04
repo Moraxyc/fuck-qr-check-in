@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sharing QR</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: #09090b;
+      color: #fafafa;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+    .app {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+      background: #000;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .topbar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(24, 24, 27, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-size: 13px;
+      font-weight: 500;
+      color: #f4f4f5;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+      flex-shrink: 0;
+    }
+    .dot.ok { background: #22c55e; }
+    .dot.err { background: #ef4444; }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    button.btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      background: rgba(24, 24, 27, 0.82);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #fafafa;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+    button.btn:active { transform: scale(0.96); }
+    button.btn.primary {
+      background: #fafafa;
+      color: #09090b;
+      border-color: transparent;
+    }
+    .reticle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: min(68vw, 44dvh, 300px);
+      height: min(68vw, 44dvh, 300px);
+      transform: translate(-50%, -50%);
+      border-radius: 20px;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.25);
+      pointer-events: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      z-index: 5;
+    }
+    .reticle.flash {
+      border-color: #22c55e;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.25), 0 0 24px rgba(34, 197, 94, 0.65);
+    }
+    .bottombar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 14px calc(18px + env(safe-area-inset-bottom));
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .meta {
+      font-size: 13px;
+      color: #d4d4d8;
+      text-align: center;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      background: rgba(9, 9, 11, 0.92);
+      text-align: center;
+    }
+    .overlay.hidden { display: none; }
+    .overlay p {
+      max-width: 320px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #a1a1aa;
+    }
+    .overlay a {
+      color: #fafafa;
+      font-size: 14px;
+      text-decoration: underline;
+    }
+    canvas { display: none; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <video id="video" autoplay playsinline muted></video>
+    <div id="reticle" class="reticle"></div>
+
+    <div class="topbar">
+      <div class="pill">
+        <span id="wsDot" class="dot"></span>
+        <span id="statusText">Connecting</span>
+      </div>
+      <div class="actions">
+        <button id="copyBtn" class="btn primary" type="button">Copy Link</button>
+        <button id="shareBtn" class="btn" type="button" hidden>Share</button>
+      </div>
+    </div>
+
+    <div class="bottombar">
+      <div id="scanMeta" class="meta">Point camera at QR code</div>
+      <div class="controls">
+        <button id="pauseBtn" class="btn" type="button">Pause</button>
+        <button id="flipBtn" class="btn" type="button">Flip</button>
+      </div>
+    </div>
+
+    <div id="overlay" class="overlay hidden">
+      <button id="overlayBtn" class="btn primary" type="button">Open Camera</button>
+      <p id="overlayMsg"></p>
+      <a id="homeLink" href="/" hidden>Start a new room</a>
+    </div>
+
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <script>
+    (function () {
+      var parts = location.pathname.split("/").filter(Boolean);
+      var roomId = decodeURIComponent(parts[1] || "");
+      var token = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+      var viewUrl = location.origin + "/" + encodeURIComponent(roomId);
+
+      var video = document.getElementById("video");
+      var canvas = document.getElementById("canvas");
+      var ctx = canvas.getContext("2d", { willReadFrequently: true });
+      var reticle = document.getElementById("reticle");
+      var wsDot = document.getElementById("wsDot");
+      var statusText = document.getElementById("statusText");
+      var scanMeta = document.getElementById("scanMeta");
+      var copyBtn = document.getElementById("copyBtn");
+      var shareBtn = document.getElementById("shareBtn");
+      var pauseBtn = document.getElementById("pauseBtn");
+      var flipBtn = document.getElementById("flipBtn");
+      var overlay = document.getElementById("overlay");
+      var overlayBtn = document.getElementById("overlayBtn");
+      var overlayMsg = document.getElementById("overlayMsg");
+      var homeLink = document.getElementById("homeLink");
+
+      if (navigator.share) {
+        shareBtn.hidden = false;
+      }
+
+      var ws = null;
+      var authed = false;
+      var fatalClosed = false;
+      var reconnectDelay = 500;
+      var reconnectTimer = null;
+      var viewers = 0;
+
+      var stream = null;
+      var facingMode = "environment";
+      var paused = false;
+      var scanning = false;
+      var scanTimer = null;
+      var detector = null;
+      var useJsQr = false;
+      var jsQrReady = null;
+      var lastSentText = null;
+      var lastSeq = 0;
+      var lastPushAt = 0;
+      var wakeLock = null;
+
+      function setStatus(kind, text) {
+        wsDot.className = "dot" + (kind ? " " + kind : "");
+        statusText.textContent = text;
+      }
+
+      function updateViewerLabel() {
+        if (!authed) return;
+        setStatus("ok", viewers + (viewers === 1 ? " viewer" : " viewers"));
+      }
+
+      function showOverlay(msg, canOpenCamera, showHome) {
+        overlayMsg.textContent = msg;
+        overlayBtn.hidden = !canOpenCamera;
+        homeLink.hidden = !showHome;
+        overlay.classList.remove("hidden");
+      }
+
+      function hideOverlay() {
+        overlay.classList.add("hidden");
+      }
+
+      function flashReticle() {
+        reticle.classList.add("flash");
+        setTimeout(function () { reticle.classList.remove("flash"); }, 240);
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (_) {}
+        }
+      }
+
+      function updateScanMeta() {
+        if (paused) {
+          scanMeta.textContent = "Paused";
+          return;
+        }
+        if (!lastSeq) {
+          scanMeta.textContent = "Point camera at QR code";
+          return;
+        }
+        var secs = Math.max(0, Math.floor((Date.now() - lastPushAt) / 1000));
+        var ago = secs < 2 ? "just now" : secs + "s ago";
+        scanMeta.textContent = "Synced #" + lastSeq + " · " + ago;
+      }
+
+      setInterval(updateScanMeta, 1000);
+
+      async function requestWakeLock() {
+        if (!navigator.wakeLock || wakeLock) return;
+        try {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", function () { wakeLock = null; });
+        } catch (_) {}
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible" && !fatalClosed) {
+          requestWakeLock();
+        }
+      });
+
+      function loadJsQr() {
+        if (window.jsQR) return Promise.resolve();
+        if (jsQrReady) return jsQrReady;
+        jsQrReady = new Promise(function (resolve, reject) {
+          var script = document.createElement("script");
+          script.src = "/assets/jsqr.js";
+          script.async = true;
+          script.onload = function () {
+            if (window.jsQR) resolve();
+            else reject(new Error("jsQR failed to initialize"));
+          };
+          script.onerror = function () { reject(new Error("Failed to load QR decoder")); };
+          document.head.appendChild(script);
+        });
+        return jsQrReady;
+      }
+
+      async function initDecoder() {
+        if (typeof window.BarcodeDetector === "function") {
+          try {
+            var formats = await window.BarcodeDetector.getSupportedFormats();
+            if (Array.isArray(formats) && formats.indexOf("qr_code") !== -1) {
+              detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+              useJsQr = false;
+              return;
+            }
+          } catch (_) {}
+        }
+        useJsQr = true;
+        await loadJsQr();
+      }
+
+      function stopCamera() {
+        if (scanTimer) {
+          clearTimeout(scanTimer);
+          scanTimer = null;
+        }
+        if (stream) {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          stream = null;
+        }
+        video.srcObject = null;
+      }
+
+      async function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          var hint = window.isSecureContext
+            ? "Camera API is unavailable in this browser."
+            : "Camera access requires HTTPS (or localhost).";
+          showOverlay(hint, false, false);
+          return;
+        }
+        stopCamera();
+        try {
+          await initDecoder();
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: {
+                facingMode: { ideal: facingMode },
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+              }
+            });
+          } catch (_) {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+          }
+          if (fatalClosed) {
+            stopCamera();
+            return;
+          }
+          video.srcObject = stream;
+          await video.play();
+          hideOverlay();
+          requestWakeLock();
+          scheduleScan();
+        } catch (e) {
+          var msg = e && e.name === "NotAllowedError"
+            ? "Camera permission denied. Allow camera access and tap Open Camera."
+            : "Tap Open Camera to start scanning.";
+          showOverlay(msg, true, false);
+        }
+      }
+
+      function scheduleScan() {
+        if (scanTimer) clearTimeout(scanTimer);
+        scanTimer = setTimeout(scanOnce, useJsQr ? 150 : 120);
+      }
+
+      async function scanOnce() {
+        if (fatalClosed || !stream) return;
+        if (paused || scanning || video.readyState < 2 || !video.videoWidth) {
+          scheduleScan();
+          return;
+        }
+        scanning = true;
+        try {
+          var text = null;
+          if (!useJsQr && detector) {
+            var codes = await detector.detect(video);
+            if (codes && codes.length > 0 && codes[0].rawValue) {
+              text = codes[0].rawValue;
+            }
+          } else if (window.jsQR) {
+            var vw = video.videoWidth;
+            var vh = video.videoHeight;
+            var scale = Math.min(1, 640 / Math.max(vw, vh));
+            var cw = Math.max(1, Math.round(vw * scale));
+            var ch = Math.max(1, Math.round(vh * scale));
+            if (canvas.width !== cw || canvas.height !== ch) {
+              canvas.width = cw;
+              canvas.height = ch;
+            }
+            ctx.drawImage(video, 0, 0, cw, ch);
+            var img = ctx.getImageData(0, 0, cw, ch);
+            var found = window.jsQR(img.data, cw, ch, { inversionAttempts: "dontInvert" });
+            if (found && found.data) {
+              text = found.data;
+            }
+          }
+
+          if (text && authed && ws && ws.readyState === WebSocket.OPEN && text !== lastSentText) {
+            lastSentText = text;
+            ws.send(JSON.stringify({ type: "qr", text: text }));
+          }
+        } catch (_) {
+          // Ignore transient frame decode failures.
+        } finally {
+          scanning = false;
+          scheduleScan();
+        }
+      }
+
+      function connectWs() {
+        if (fatalClosed) return;
+        if (!roomId || !token) {
+          fatalClosed = true;
+          setStatus("err", "Invalid link");
+          showOverlay("Missing room ID or host token.", false, true);
+          return;
+        }
+        var proto = location.protocol === "https:" ? "wss:" : "ws:";
+        var url = proto + "//" + location.host + "/ws/host/" + encodeURIComponent(roomId);
+        setStatus("", "Connecting");
+        ws = new WebSocket(url);
+
+        ws.addEventListener("open", function () {
+          ws.send(JSON.stringify({ type: "auth", token: token }));
+        });
+
+        ws.addEventListener("message", function (ev) {
+          var msg;
+          try { msg = JSON.parse(ev.data); } catch (_) { return; }
+          if (msg.type === "authed") {
+            authed = true;
+            reconnectDelay = 500;
+            viewers = msg.viewers || 0;
+            lastSentText = null;
+            if (msg.latest_seq) {
+              lastSeq = msg.latest_seq;
+              if (!lastPushAt) lastPushAt = Date.now();
+            }
+            updateViewerLabel();
+            updateScanMeta();
+          } else if (msg.type === "status") {
+            viewers = msg.viewers || 0;
+            updateViewerLabel();
+          } else if (msg.type === "ack") {
+            lastSeq = msg.seq || lastSeq;
+            if (msg.changed) {
+              lastPushAt = Date.now();
+              flashReticle();
+            }
+            updateScanMeta();
+          } else if (msg.type === "error") {
+            if (msg.code === "invalid_qr") {
+              lastSentText = null;
+              scanMeta.textContent = msg.message || "Invalid QR payload";
+              return;
+            }
+            fatalClosed = true;
+            authed = false;
+            stopCamera();
+            setStatus("err", msg.code === "replaced" ? "Replaced" : "Closed");
+            showOverlay(msg.message || "Session ended.", false, true);
+          }
+        });
+
+        ws.addEventListener("close", function () {
+          authed = false;
+          if (fatalClosed) return;
+          setStatus("", "Reconnecting");
+          reconnectTimer = setTimeout(connectWs, reconnectDelay);
+          reconnectDelay = Math.min(reconnectDelay * 2, 5000);
+        });
+      }
+
+      copyBtn.addEventListener("click", async function () {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(viewUrl);
+          } else {
+            var input = document.createElement("input");
+            input.value = viewUrl;
+            document.body.appendChild(input);
+            input.select();
+            document.execCommand("copy");
+            document.body.removeChild(input);
+          }
+          copyBtn.textContent = "Copied";
+          setTimeout(function () { copyBtn.textContent = "Copy Link"; }, 1400);
+        } catch (_) {
+          prompt("Copy viewer link:", viewUrl);
+        }
+      });
+
+      shareBtn.addEventListener("click", function () {
+        if (!navigator.share) return;
+        navigator.share({ title: "Live QR", url: viewUrl }).catch(function () {});
+      });
+
+      pauseBtn.addEventListener("click", function () {
+        paused = !paused;
+        pauseBtn.textContent = paused ? "Resume" : "Pause";
+        updateScanMeta();
+      });
+
+      flipBtn.addEventListener("click", function () {
+        facingMode = facingMode === "environment" ? "user" : "environment";
+        startCamera();
+      });
+
+      overlayBtn.addEventListener("click", function () {
+        startCamera();
+      });
+
+      window.addEventListener("beforeunload", function () {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        stopCamera();
+      });
+
+      connectWs();
+      if (roomId && token) {
+        startCamera();
+      }
+    })();
+  </script>
+</body>
+</html>
